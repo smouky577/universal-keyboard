@@ -34,8 +34,9 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from uk.engine import (SENTENCE_END, Context, Engine, default_user_file,  # noqa: E402
-                       is_mixed, resume_word, split_mixed)
+from uk.engine import (SENTENCE_END, Context, Engine, default_my_words_file,  # noqa: E402
+                       default_user_file, ensure_my_words_file, is_mixed, resume_word,
+                       split_mixed)
 
 DEBUG = "--debug" in sys.argv
 # --test: also react to synthetic (XTEST) keys, so test_linux.py can type for real.
@@ -507,7 +508,7 @@ class X:
 # ------------------------------------------------------------------ app
 class App:
     def __init__(self) -> None:
-        self.engine = Engine(default_user_file())
+        self.engine = Engine(default_user_file(), default_my_words_file())
         self.enabled = True
         self.chunk: list[str] = []
         self.ctx = Context()
@@ -865,6 +866,11 @@ def main() -> None:
             app.engine._save_user()
         subprocess.Popen(["xdg-open", f])
 
+    def my_words(*_a) -> None:
+        f = default_my_words_file()
+        ensure_my_words_file(f)
+        subprocess.Popen(["xdg-open", f])
+
     def quit_(*_a) -> None:
         app.stopped.set()
         t.join(2)
@@ -873,7 +879,7 @@ def main() -> None:
     def menu(_icon, button, time_) -> None:
         m = Gtk.Menu()
         for label, cb in (("Пауза  (Ctrl+Alt+K)" if app.enabled else "Пусни  (Ctrl+Alt+K)", toggle),
-                          ("Научени думи...", learned), (None, None), ("Изход", quit_)):
+                          ("Моите думи...", my_words), ("Научени думи...", learned), (None, None), ("Изход", quit_)):
             item = Gtk.SeparatorMenuItem() if label is None else Gtk.MenuItem(label=label)
             if cb:
                 item.connect("activate", cb)

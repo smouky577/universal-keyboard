@@ -1,5 +1,7 @@
 """Quick check of the detector: python test_engine.py"""
+import os
 import sys
+import tempfile
 
 from uk.engine import SENTENCE_END, Context, Engine
 
@@ -10,7 +12,7 @@ SENTENCES = [
     "towa e mnogo hubawo",
     "az sym bylgarin i govorq bylgarski",
     "6te dojda utre sled rabota",
-    "kude si be 4ovek",
+    "kyde si be 4ovek",
     "Mnogo mi haresva tozi film",
     "obicham te mnogo",
     "ne znam kakvo da kaja",
@@ -76,13 +78,13 @@ MIXED = [
     ("see you later, ]e ti se obadq", "see you later, ще ти се обадя"),
     ("kak si? I hope you are well",
      "как си? I hope you are well"),
-    ("6te sum na call v 3 4asa, sled towa sum free",
+    ("6te sym na call v 3 4asa, sled towa sym free",
      "ще съм на call в 3 часа, след това съм free"),
     ("the server is down, 6te go restartiram sled malko",
      "the server is down, ще го рестартирам след малко"),
     ("please send me the file, blagodarq mnogo",
      "please send me the file, благодаря много"),
-    ("obicham da gledam movies v petuk wecher",
+    ("obicham da gledam movies v petyk wecher",
      "обичам да гледам movies в петък вечер"),
     ("i az idvam s teb",
      "и аз идвам с теб"),
@@ -118,6 +120,11 @@ MIXED = [
     ("moy kray, tvoy kray", "мой край, твой край"),
     ("prewejda go kato prewejda", "превежда го като превежда"),
     ("the boy is happy, enjoy", "the boy is happy, enjoy"),
+    # ъ after a vowel when the word is known ("tri-ygylnik")
+    ("triygylnik i pravoygylnik", "триъгълник и правоъгълник"),
+    # bg_freq.txt (20 000 frequent words) picks the letters: v = ж only for a known word
+    ("vabi i vena", "жаби и вена"),
+    ("vivot", "живот"),
 ]
 
 
@@ -164,4 +171,16 @@ for src, want in EDITED:
     ok = got == want
     bad += not ok
     print(f"{'OK ' if ok else 'ГРЕШКА'} {src} -> {got}" + ("" if ok else f"   трябва {want}"))
+
+# The user's own words (moi_dumi.txt): written in Cyrillic, used like the built-in ones
+print("\nМоите думи:")
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "moi_dumi.txt")
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write("# коментар\nкъмпинг къмпинга\n")
+    for eng, want in ((Engine(), "кампингар"), (Engine(my_words_file=f), "къмпингар")):
+        got = eng.transliterate("kampingar")[0]
+        ok = got == want
+        bad += not ok
+        print(f"{'OK ' if ok else 'ГРЕШКА'} kampingar -> {got}" + ("" if ok else f"   трябва {want}"))
 sys.exit(1 if bad else 0)

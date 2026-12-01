@@ -16,8 +16,12 @@ DATA = os.path.join(HERE, "data")
 
 
 def _load_words(name: str) -> set[str]:
+    return _read_words(os.path.join(DATA, name))
+
+
+def _read_words(path: str) -> set[str]:
     words: set[str] = set()
-    with open(os.path.join(DATA, name), encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -123,8 +127,8 @@ _OPTS: dict[str, list[tuple[str, float]]] = {
     "ia": [("ия", 0.0), ("я", -0.6)],
     "iu": [("ю", 0.0), ("ию", -0.8)],
     # j is ж (phonetic keyboard, "kaja"); "ja" = я only when that gives a known word ("moja")
-    "ja": [("я", -4.5), ("жа", 0.0)],
-    "ju": [("ю", -4.5), ("жу", 0.0)],
+    "ja": [("я", -3.0), ("жа", 0.0)],
+    "ju": [("ю", -3.0), ("жу", 0.0)],
     "a": [("а", 0.0), ("ъ", -1.3)],
     "b": [("б", 0.0)],
     "c": [("ц", 0.0)],
@@ -145,8 +149,8 @@ _OPTS: dict[str, list[tuple[str, float]]] = {
     "r": [("р", 0.0)],
     "s": [("с", 0.0)],
     "t": [("т", 0.0)],
-    "u": [("у", 0.0), ("ъ", -1.4)],
-    "v": [("в", 0.0), ("ж", -1.4)],
+    "u": [("у", 0.0)],
+    "v": [("в", 0.0), ("ж", -3.0)],  # ж only for a known word ("vivot"; "vena" stays вена)
     "w": [("в", 0.0)],
     "x": [("х", 0.0), ("ь", -1.2), ("кс", -1.5)],
     "y": [("ъ", 0.0), ("й", -0.7)],
@@ -160,6 +164,7 @@ _OPTS: dict[str, list[tuple[str, float]]] = {
     "\\": [("ю", 0.0)],
 }
 _MAXKEY = max(len(k) for k in _OPTS)
+FREQ_BONUS = 5.5  # a word from bg_freq.txt: less than one from bg_words.txt (8)
 # ъ almost never follows a vowel: there "y" is й ("boyler", "moy", "kray")
 _CYR_VOWELS = set("аеиоуъюя")
 _Y_AFTER_VOWEL = [("й", 0.0), ("ъ", -1.5)]
@@ -202,9 +207,17 @@ def resume_word(last: dict | None) -> list[str]:
 
 
 class Engine:
-    def __init__(self, user_file: str | None = None) -> None:
+    def __init__(self, user_file: str | None = None, my_words_file: str | None = None) -> None:
         self.bg = _load_words("bg_words.txt")
+        if my_words_file and os.path.exists(my_words_file):
+            try:  # the user's own words, in Cyrillic ("триъгълник")
+                self.bg |= {w for w in _read_words(my_words_file) if _CYR.search(w)}
+            except Exception:
+                pass
         self.en = _load_words("en_words.txt")
+        # 20 000 frequent forms: only help to pick the letters ("vabi" -> жаби, "vena" -> вена),
+        # they do not make a word Bulgarian ("but" stays English, not "бут")
+        self.bg_freq = _load_words("bg_freq.txt") - self.bg
         self.user_file = user_file
         self.user_bg: set[str] = set()
         self.user_en: set[str] = set()
@@ -347,7 +360,9 @@ class Engine:
         for cand, pen in beams[n].items():
             exact = cand in self.bg
             stem = (not exact) and self._bg_stem_hit(cand)
-            sc = pen + self.cyr_model.logprob(cand) + (8.0 if exact else 3.0 if stem else 0.0)
+            freq = (not exact) and cand in self.bg_freq
+            sc = pen + self.cyr_model.logprob(cand) + (
+                8.0 if exact else FREQ_BONUS if freq else 3.0 if stem else 0.0)
             if sc > best_sc:
                 best, best_sc, best_exact, best_stem = cand, sc, exact, stem
         return self._restore_case(word, best), best_exact, best_stem
@@ -519,3 +534,22 @@ def default_user_file() -> str:
     base = (os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME")
             or os.path.join(os.path.expanduser("~"), ".config"))
     return os.path.join(base, "UniversalKeyboard", "user_words.json")
+
+
+def default_my_words_file() -> str:
+    """The user's own Bulgarian words. Lives outside the program folder,
+    so a new version does not overwrite it."""
+    return os.path.join(os.path.dirname(default_user_file()), "moi_dumi.txt")
+
+
+MY_WORDS_HEADER = """# Моите думи: пиши ги на кирилица, една или повече на ред, разделени с интервал.
+# Добави и формите: триъгълник триъгълника триъгълници
+# Запиши файла и пусни програмата наново.
+"""
+
+
+def ensure_my_words_file(path: str) -> None:
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(MY_WORDS_HEADER)

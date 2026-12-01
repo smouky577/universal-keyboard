@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -25,8 +26,9 @@ import traceback
 from ctypes import wintypes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from uk.engine import (SENTENCE_END, Context, Engine, default_user_file,  # noqa: E402
-                       is_mixed, resume_word, split_mixed)
+from uk.engine import (SENTENCE_END, Context, Engine, default_my_words_file,  # noqa: E402
+                       default_user_file, ensure_my_words_file, is_mixed, resume_word,
+                       split_mixed)
 
 DEBUG = "--debug" in sys.argv
 APPDIR = os.path.dirname(default_user_file())
@@ -399,7 +401,7 @@ def send_replace(n_back: int, text: str, delim_vk: int | None, release_mods: boo
 # ------------------------------------------------------------------ app
 class App:
     def __init__(self) -> None:
-        self.engine = Engine(default_user_file())
+        self.engine = Engine(default_user_file(), default_my_words_file())
         self.enabled = True
         self.chunk: list[str] = []
         self.ctx = Context()
@@ -663,6 +665,7 @@ class App:
     def show_menu(self, hwnd) -> None:
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, 0, 1, "Пауза  (Ctrl+Alt+K)" if self.enabled else "Пусни  (Ctrl+Alt+K)")
+        user32.AppendMenuW(menu, 0, 4, "Моите думи...")
         user32.AppendMenuW(menu, 0, 2, "Научени думи...")
         user32.AppendMenuW(menu, 0x800, 0, None)  # separator
         user32.AppendMenuW(menu, 0, 3, "Изход")
@@ -677,7 +680,11 @@ class App:
             f = default_user_file()
             if not os.path.exists(f):
                 self.engine._save_user()
-            os.startfile(f)
+            subprocess.Popen(["notepad.exe", f])  # not the .json app (e.g. an editor)
+        elif cmd == 4:
+            f = default_my_words_file()
+            ensure_my_words_file(f)
+            subprocess.Popen(["notepad.exe", f])  # not the .json app (e.g. an editor)
         elif cmd == 3:
             user32.DestroyWindow(hwnd)
 
