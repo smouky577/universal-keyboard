@@ -41,6 +41,7 @@ from uk.engine import (SENTENCE_END, Context, Engine, default_my_words_file,  # 
 DEBUG = "--debug" in sys.argv
 # --test: also react to synthetic (XTEST) keys, so test_linux.py can type for real.
 TEST = "--test" in sys.argv
+ENTER_DELAY = 0.2  # seconds between the converted word and Enter
 APPDIR = os.path.dirname(default_user_file())
 os.makedirs(APPDIR, exist_ok=True)
 LOGFILE = os.path.join(APPDIR, "log.txt")
@@ -522,6 +523,7 @@ class App:
         self.x: X | None = None
         self.mods: set[str] = set()
         self.mod_keys: dict[int, str] = {}
+        self.enter_due: tuple[float, int] | None = None  # (when, keycode) of a waiting Enter
 
     # ------------------------------------------------------------ helpers
     def reset(self, keep_ctx: bool = True) -> None:
@@ -568,6 +570,11 @@ class App:
                 return
             if not TEST:
                 return
+        if self.enter_due and kc not in (x.kc["Return"], x.kc["KP_Enter"]):  # Enter: on_grabbed_key
+            # a key pressed while Enter still waits: it has already reached the window, on the
+            # old line. Delete it, send Enter, type it again on the new line.
+            ch = x.char_of(kc, "shift" in self.mods)
+            self.flush_enter(ch if ch and not self.mods & {"ctrl", "alt", "win"} else "")
         if not self.enabled:
             return
         self.check_window()
@@ -622,15 +629,22 @@ class App:
             self.set_enabled(not self.enabled)
             return
         self.check_window()
+        self.flush_enter()
         if kc in (x.kc["Return"], x.kc["KP_Enter"]):
+            converted = False
             try:
                 if self.can_convert():
-                    self.convert_last(back_extra=0, delim=None)
+                    converted = self.convert_last(back_extra=0, delim=None)
                 else:
                     self.reset()
             finally:
                 self.ctx.clear()  # a new line starts with a clean context
-                self.pass_through(kc, 0)
+                if converted:
+                    # Enter a moment later, on its own: a chat box (YouTube in Chrome) is still
+                    # busy with the new letters and sends the message late otherwise
+                    self.enter_due = (time.monotonic() + ENTER_DELAY, kc)
+                else:
+                    self.pass_through(kc, 0)
             return
         if kc == x.kc["space"] and state & ControlMask:  # Ctrl+Space
             if self.can_convert():
@@ -651,6 +665,26 @@ class App:
         x11.XSync(x.dpy, 0)
         if self.enabled:
             x.grab(kc, mods, True)
+
+    def flush_enter(self, retype: str = "") -> None:
+        """Send the waiting Enter now. retype: a character typed too early, on the old line."""
+        if not self.enter_due:
+            return
+        kc = self.enter_due[1]
+        self.enter_due = None
+        x = self.x
+        # a held Shift (capital letter next) must not make it Shift+Enter
+        held = [k for k in x.held_keys() if x.mod_of.get(k) == "shift"]
+        for k in held:
+            xtst.XTestFakeKeyEvent(x.dpy, k, 0, 0)
+        if retype:
+            x.tap(x.kc["BackSpace"])
+        self.pass_through(kc, 0)
+        if retype:
+            x.send_replace(0, retype, None, release_mods=False)
+        for k in held:
+            xtst.XTestFakeKeyEvent(x.dpy, k, 1, 0)
+        x11.XSync(x.dpy, 0)
 
     def convert_last(self, back_extra: int, delim: int | None) -> bool:
         word = "".join(self.chunk)
@@ -770,8 +804,16 @@ class App:
                         cmd()
                     except Exception:
                         log(traceback.format_exc())
+                if self.enter_due and time.monotonic() >= self.enter_due[0]:
+                    try:
+                        self.flush_enter()
+                    except Exception:
+                        log(traceback.format_exc())
                 if not x11.XPending(x.dpy):
-                    select.select([fd], [], [], 0.2)
+                    wait = 0.2
+                    if self.enter_due:
+                        wait = max(0.0, min(wait, self.enter_due[0] - time.monotonic()))
+                    select.select([fd], [], [], wait)
         finally:
             try:
                 x.restore_spare()

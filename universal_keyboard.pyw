@@ -210,12 +210,13 @@ WH_KEYBOARD_LL, WH_MOUSE_LL = 13, 14
 WM_KEYDOWN, WM_SYSKEYDOWN = 0x100, 0x104
 WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN = 0x201, 0x204, 0x207
 INPUT_KEYBOARD = 1
-KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x2, 0x4
+KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, KEYEVENTF_EXTENDEDKEY = 0x2, 0x4, 0x1
 VK_BACK, VK_TAB, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_MENU = 0x08, 0x09, 0x0D, 0x10, 0x11, 0x12
 VK_CAPITAL, VK_ESCAPE, VK_SPACE, VK_LWIN, VK_RWIN = 0x14, 0x1B, 0x20, 0x5B, 0x5C
 NAV_KEYS = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, VK_ESCAPE}
 DELIMS = {VK_SPACE: " ", VK_RETURN: "\n"}  # Space and Enter convert; Tab never does
 MAGIC = 0x55B6_0001  # marks our own injected keystrokes
+MOD_KEYS = (VK_SHIFT, VK_CONTROL, VK_MENU, VK_CAPITAL, VK_LWIN, VK_RWIN, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
 WM_TRAY = 0x8000 + 1
 WM_COMMAND = 0x111
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
@@ -392,8 +393,43 @@ def send_replace(n_back: int, text: str, delim_vk: int | None, release_mods: boo
     for ch in text:
         code = ord(ch)
         seq += [_key(0, code, KEYEVENTF_UNICODE), _key(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]
-    if delim_vk is not None:
+    later = delim_vk == VK_RETURN
+    if delim_vk is not None and not later:
         seq += [_key(delim_vk), _key(delim_vk, flags=KEYEVENTF_KEYUP)]
+    if seq:
+        arr = (INPUT * len(seq))(*seq)
+        user32.SendInput(len(seq), arr, ctypes.sizeof(INPUT))
+    if later:
+        # Enter a moment later, on its own: a chat box (YouTube in Chrome) is still busy with
+        # the new letters and sends the message late if Enter comes in the same burst
+        global _enter_timer
+        with _enter_lock:
+            _enter_timer = threading.Timer(ENTER_DELAY, flush_enter)
+            _enter_timer.start()
+
+
+ENTER_DELAY = 0.2  # seconds
+_enter_lock = threading.Lock()
+_enter_timer: threading.Timer | None = None
+
+
+def flush_enter() -> bool:
+    """Send the waiting Enter now (its time is up, or the next key was pressed)."""
+    global _enter_timer
+    with _enter_lock:
+        if _enter_timer is None:
+            return False
+        _enter_timer.cancel()
+        _enter_timer = None
+    # a held Shift (capital letter next) must not make it Shift+Enter: let it go and press it again
+    held = [m for m in (0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5) if key_down(m)]
+    _send_keys([_key(m, flags=KEYEVENTF_KEYUP) for m in held]
+               + [_key(VK_RETURN), _key(VK_RETURN, flags=KEYEVENTF_KEYUP)]
+               + [_key(m) for m in held])
+    return True
+
+
+def _send_keys(seq: list) -> None:
     arr = (INPUT * len(seq))(*seq)
     user32.SendInput(len(seq), arr, ctypes.sizeof(INPUT))
 
@@ -711,8 +747,15 @@ class App:
             try:
                 if n_code == 0 and w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
                     kb = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-                    if kb.dwExtraInfo != MAGIC and self.on_key(kb):
-                        return 1
+                    if kb.dwExtraInfo != MAGIC:
+                        # a key pressed while Enter still waits: Enter first, then the key
+                        flushed = kb.vkCode not in MOD_KEYS and flush_enter()
+                        if self.on_key(kb):
+                            return 1
+                        if flushed:
+                            ext = KEYEVENTF_EXTENDEDKEY if kb.flags & 1 else 0
+                            _send_keys([_key(kb.vkCode, kb.scanCode, ext)])
+                            return 1
             except Exception:
                 log(traceback.format_exc())
             return user32.CallNextHookEx(None, n_code, w_param, l_param)
