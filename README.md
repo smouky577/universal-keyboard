@@ -24,14 +24,14 @@ hello my friend, how are you            ->  hello my friend, how are you
 
 **[⬇ Свали Universal Keyboard (ZIP)](https://github.com/smouky577/universal-keyboard/releases/latest/download/universal-keyboard.zip)**
 
-Разархивирай папката някъде (например в `Документи`) и пусни `start.bat`.
+Разархивирай папката някъде (например в `Документи`) и пусни `start_windows.bat`.
 Нужен е [Python 3](https://www.python.org/downloads/) (при инсталиране отметни „Add Python to PATH“).
 Други версии: [всички издания](https://github.com/smouky577/universal-keyboard/releases).
 
 ## Стартиране
 
 ```powershell
-.\start.bat
+.\start_windows.bat
 ```
 
 В трея (до часовника) се появява синя икона **aБ**.
@@ -77,7 +77,7 @@ hello my friend, how are you            ->  hello my friend, how are you
 ## Автоматично стартиране с Windows
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File autostart.ps1
+powershell -ExecutionPolicy Bypass -File autostart_windows.ps1
 ```
 (махане: същото с `-Remove`)
 
@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File autostart.ps1
 `python3-gi`, които ги има в Ubuntu.
 
 ```sh
-sh start.sh
+sh start_linux.sh
 ```
 
 В панела се появява икона на клавиатура (пауза: икона ⏸). Клик на иконата: пауза / пусни. Десен клик: меню.
@@ -99,7 +99,7 @@ sh start.sh
 - в **полета за парола**, когато програмата съобщава, че полето е за парола (GTK програмите го правят).
   Ако не си сигурен, натисни `Ctrl+Alt+K` (пауза), преди да пишеш паролата.
 
-Автоматично стартиране: `sh autostart.sh` (махане: `sh autostart.sh --remove`).
+Автоматично стартиране: `sh autostart_linux.sh` (махане: `sh autostart_linux.sh --remove`).
 Тест: `python3 test_linux.py`. Той отваря прозорец и сам пише в него, затова не пипай клавиатурата около 30 секунди.
 
 ## Как разпознава езика

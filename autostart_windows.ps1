@@ -1,6 +1,6 @@
 # Добавя (или маха с -Remove) Universal Keyboard в автоматичното стартиране на Windows.
-#   powershell -ExecutionPolicy Bypass -File autostart.ps1
-#   powershell -ExecutionPolicy Bypass -File autostart.ps1 -Remove
+#   powershell -ExecutionPolicy Bypass -File autostart_windows.ps1
+#   powershell -ExecutionPolicy Bypass -File autostart_windows.ps1 -Remove
 param([switch]$Remove)
 
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Universal Keyboard.lnk'

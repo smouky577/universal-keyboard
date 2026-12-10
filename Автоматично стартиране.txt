@@ -1,0 +1,23 @@
+Universal Keyboard - автоматично стартиране с Windows
+=====================================================
+
+1. Отвори папката на програмата.
+2. Задръж Shift, натисни десен бутон на мишката на празно място в папката
+   и избери "Open PowerShell window here" ("Отваряне на прозорец на PowerShell тук").
+3. Копирай едната от командите долу, постави я в PowerShell и натисни Enter.
+
+
+ВКЛЮЧВАНЕ (програмата тръгва сама при всяко влизане в Windows):
+
+powershell -ExecutionPolicy Bypass -File autostart_windows.ps1
+
+
+ИЗКЛЮЧВАНЕ (програмата вече не тръгва сама):
+
+powershell -ExecutionPolicy Bypass -File autostart_windows.ps1 -Remove
+
+
+Linux
+-----
+Включване:   sh autostart_linux.sh
+Изключване:  sh autostart_linux.sh --remove

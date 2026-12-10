@@ -1,7 +1,7 @@
 #!/bin/sh
 # Добавя (или маха с --remove) Universal Keyboard в автоматичното стартиране на Linux.
-#   sh autostart.sh
-#   sh autostart.sh --remove
+#   sh autostart_linux.sh
+#   sh autostart_linux.sh --remove
 dir="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 file="$dir/universal-keyboard.desktop"
 if [ "$1" = "--remove" ]; then
