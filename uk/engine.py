@@ -103,6 +103,24 @@ def _is_upper(c: str) -> bool:
     return c.isupper() or c in _SYM_LOWER
 
 
+# Phonetic mode: one key = one letter, like the Bulgarian phonetic keyboard
+PHONETIC_STYLE = 3
+PHONETIC = {v: k for k, v in _STYLES[PHONETIC_STYLE].items()}
+
+
+def phonetic(word: str) -> str:
+    """Letter by letter, no guessing: v=ж, j=й, y=ъ, q=я, x=ь, "ia" = иа."""
+    out = []
+    for c in word:
+        low = _SYM_LOWER.get(c, c.lower())
+        cyr = PHONETIC.get(low)
+        if cyr is None:
+            out.append(c)
+        else:
+            out.append(cyr.upper() if _is_upper(c) else cyr)
+    return "".join(out)
+
+
 def cyr_to_lat(word: str, style: int) -> str:
     m = _STYLES[style]
     return "".join(m.get(ch, ch) for ch in word)
@@ -219,6 +237,7 @@ class Engine:
         # they do not make a word Bulgarian ("but" stays English, not "бут")
         self.bg_freq = _load_words("bg_freq.txt") - self.bg
         self.user_file = user_file
+        self.phonetic = False  # True: one key = one letter (v=ж, j=й, y=ъ), no guessing
         self.user_bg: set[str] = set()
         self.user_en: set[str] = set()
         self._load_user()
@@ -228,12 +247,14 @@ class Engine:
         self.cyr_model = CharModel()
         self.bg_lat = CharModel()
         self.en_lat = CharModel()
+        self.bg_phon = CharModel()  # Bulgarian written with the phonetic keys only
         for w in self.bg:
             if "-" in w:
                 continue
             self.cyr_model.train(w)
             for st in range(len(_STYLES)):
                 self.bg_lat.train(cyr_to_lat(w, st))
+            self.bg_phon.train(cyr_to_lat(w, PHONETIC_STYLE))
             if "й" in w:  # й is also written "y" ("moy", "boyler")
                 self.bg_lat.train(cyr_to_lat(w.replace("й", "y"), 0))
         for w in self.en:
@@ -242,6 +263,7 @@ class Engine:
         self.cyr_model.finish()
         self.bg_lat.finish()
         self.en_lat.finish()
+        self.bg_phon.finish()
 
     # ---------------------------------------------------------- user learning
     def _load_user(self) -> None:
@@ -319,6 +341,11 @@ class Engine:
     # ------------------------------------------------------- transliteration
     def transliterate(self, word: str) -> tuple[str, bool, bool]:
         """Return (best_cyrillic, exact_dict_hit, stem_hit). Case is preserved."""
+        if self.phonetic:
+            cyr = phonetic(word)
+            low = cyr.lower()
+            exact = low in self.bg
+            return cyr, exact, (not exact) and (low in self.bg_freq or self._bg_stem_hit(low))
         w = _norm(word)
         n = len(w)
         beams: list[dict[str, float]] = [dict() for _ in range(n + 1)]
@@ -434,7 +461,7 @@ class Engine:
         res = {"lang": None, "cyr": word, "score": 0.0}
         if not w or not _LATIN_WORD.match(w) or not re.search(r"[a-z]", w):
             return res
-        if re.search(r"[0-35789]", w):
+        if re.search(r"[0-35789]", w) or (self.phonetic and re.search(r"[46]", w)):
             return res
         if w.strip("'") != w:
             return res
@@ -447,7 +474,7 @@ class Engine:
             res["lang"] = "en"
             return res
         cyr, bg_exact, bg_stem = self.transliterate(word)
-        if not bg_exact and "c" in w:
+        if not bg_exact and "c" in w and not self.phonetic:
             # "pricina" = причина: c written for ч (č without the hook). Only take it
             # when that gives a known word, so "cvete" stays цвете.
             alt, alt_exact, alt_stem = self._c_as_ch(word)
@@ -462,7 +489,8 @@ class Engine:
         en_exact, en_stem = self._en_known(w)
 
         s = 0.0
-        diff = self.bg_lat.logprob(w) - self.en_lat.logprob(w)
+        bg_model = self.bg_phon if self.phonetic else self.bg_lat
+        diff = bg_model.logprob(w) - self.en_lat.logprob(w)
         s += max(-8.0, min(8.0, diff)) * 0.6
         s += self._features(w)
         if bg_exact:

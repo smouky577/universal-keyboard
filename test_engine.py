@@ -183,4 +183,23 @@ with tempfile.TemporaryDirectory() as d:
         ok = got == want
         bad += not ok
         print(f"{'OK ' if ok else 'ГРЕШКА'} kampingar -> {got}" + ("" if ok else f"   трябва {want}"))
+# Phonetic mode: one key = one letter, like the phonetic keyboard (no guessing)
+PHONETIC = [
+    ("revim e drug", "режим е друг"),       # v = ж
+    ("moj priqtel", "мой приятел"),         # j = й, q = я
+    ("tyrsq bylgarski", "търся български"),  # y = ъ
+    ("piano i radiaciq", "пиано и радиация"),  # ia = иа, not я
+    ("`owek s [apka i ]e dojde", "човек с шапка и ще дойде"),
+    ("Towa e Sofiq", "Това е София"),
+    ("hello how are you", "hello how are you"),  # English stays
+]
+print("\nФонетичен режим:")
+e.phonetic = True
+for src, want in PHONETIC:
+    got = convert(src)
+    ok = got == want
+    bad += not ok
+    print(f"{'OK ' if ok else 'ГРЕШКА'} {src} -> {got}" + ("" if ok else f"   трябва {want}"))
+e.phonetic = False
+
 sys.exit(1 if bad else 0)

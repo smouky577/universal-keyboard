@@ -8,7 +8,8 @@
 
 Горещи клавиши:
   Ctrl+Space  - обърни последната дума (кирилица <-> латиница) и я запомни
-  Ctrl+Alt+K        - пауза / пусни
+  Ctrl+Alt+K  - пауза / пусни
+  Ctrl+Alt+M  - смяна на режима: Умен <-> Фонетичен (един клавиш = една буква: v=ж, j=й, y=ъ)
 
 Стартиране:  pythonw universal_keyboard.pyw      (без прозорец, икона в трея)
              python  universal_keyboard.pyw --debug  (с конзола и лог на решенията)
@@ -16,6 +17,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import re
 import subprocess
@@ -34,6 +36,23 @@ DEBUG = "--debug" in sys.argv
 APPDIR = os.path.dirname(default_user_file())
 os.makedirs(APPDIR, exist_ok=True)
 LOGFILE = os.path.join(APPDIR, "log.txt")
+SETTINGS = os.path.join(APPDIR, "settings.json")
+
+
+def load_settings() -> dict:
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_settings(d: dict) -> None:
+    try:
+        with open(SETTINGS, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except Exception:
+        log(traceback.format_exc())
 
 
 def log(*a) -> None:
@@ -438,6 +457,7 @@ def _send_keys(seq: list) -> None:
 class App:
     def __init__(self) -> None:
         self.engine = Engine(default_user_file(), default_my_words_file())
+        self.engine.phonetic = bool(load_settings().get("phonetic"))
         self.enabled = True
         self.chunk: list[str] = []
         self.ctx = Context()
@@ -489,6 +509,9 @@ class App:
 
         if ctrl and alt and vk == ord("K"):
             self.set_enabled(not self.enabled)
+            return True
+        if ctrl and alt and vk == ord("M"):
+            self.set_phonetic(not self.engine.phonetic)
             return True
         if not self.enabled:
             return False
@@ -629,8 +652,9 @@ class App:
 
     # ------------------------------------------------------------ tray
     def make_icon(self, on: bool):
-        if on in self._icons:
-            return self._icons[on]
+        key = (on, self.engine.phonetic)
+        if key in self._icons:
+            return self._icons[key]
         size = 32
         sdc = user32.GetDC(None)
         dc = gdi32.CreateCompatibleDC(sdc)
@@ -638,7 +662,9 @@ class App:
         mask = gdi32.CreateBitmap(size, size, 1, 1, ctypes.create_string_buffer(size * size // 8))
         old = gdi32.SelectObject(dc, color)
         rect = wintypes.RECT(0, 0, size, size)
-        brush = gdi32.CreateSolidBrush(0x00A05A1E if on else 0x00808080)  # BGR
+        # BGR: blue = Умен, green = Фонетичен, grey = пауза
+        brush = gdi32.CreateSolidBrush(
+            0x00808080 if not on else 0x00308A2E if self.engine.phonetic else 0x00A05A1E)
         user32.FillRect(dc, ctypes.byref(rect), brush)
         gdi32.SetBkMode(dc, 1)
         gdi32.SetTextColor(dc, 0x00FFFFFF)
@@ -653,7 +679,7 @@ class App:
             gdi32.DeleteObject(o)
         gdi32.DeleteDC(dc)
         user32.ReleaseDC(None, sdc)
-        self._icons[on] = hicon
+        self._icons[key] = hicon
         return hicon
 
     def _nid(self) -> NOTIFYICONDATAW:
@@ -670,7 +696,7 @@ class App:
         nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE
         nid.uCallbackMessage = WM_TRAY
         nid.hIcon = self.make_icon(self.enabled)
-        nid.szTip = "Universal Keyboard - " + ("включена" if self.enabled else "на пауза")
+        nid.szTip = "Universal Keyboard - " + (self.mode_name() if self.enabled else "на пауза")
         if balloon:
             nid.uFlags |= NIF_INFO
             nid.szInfo = balloon
@@ -682,6 +708,20 @@ class App:
         self.reset(keep_ctx=False)
         self.update_tray("Включена" if on else "На пауза (Ctrl+Alt+K за пускане)")
         log("enabled" if on else "paused")
+
+    def mode_name(self) -> str:
+        return "Фонетичен режим" if self.engine.phonetic else "Умен режим"
+
+    def set_phonetic(self, on: bool) -> None:
+        self.engine.phonetic = on
+        self.reset(keep_ctx=False)
+        d = load_settings()
+        d["phonetic"] = on
+        save_settings(d)
+        self.update_tray(("Фонетичен: един клавиш = една буква (v=ж, j=й, y=ъ)" if on
+                          else "Умен: програмата сама избира буквите")
+                         + "  -  Ctrl+Alt+M за смяна")
+        log("phonetic" if on else "smart")
 
     def wndproc(self, hwnd, msg, wparam, lparam):
         try:
@@ -701,6 +741,11 @@ class App:
     def show_menu(self, hwnd) -> None:
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, 0, 1, "Пауза  (Ctrl+Alt+K)" if self.enabled else "Пусни  (Ctrl+Alt+K)")
+        MF_CHECKED, MF_SEPARATOR = 0x8, 0x800
+        ph = self.engine.phonetic
+        user32.AppendMenuW(menu, 0 if ph else MF_CHECKED, 5, "Умен режим  (Ctrl+Alt+M)")
+        user32.AppendMenuW(menu, MF_CHECKED if ph else 0, 6, "Фонетичен режим: v=ж, j=й, y=ъ")
+        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, 0, 4, "Моите думи...")
         user32.AppendMenuW(menu, 0, 2, "Научени думи...")
         user32.AppendMenuW(menu, 0x800, 0, None)  # separator
@@ -712,6 +757,8 @@ class App:
         user32.DestroyMenu(menu)
         if cmd == 1:
             self.set_enabled(not self.enabled)
+        elif cmd in (5, 6):
+            self.set_phonetic(cmd == 6)
         elif cmd == 2:
             f = default_user_file()
             if not os.path.exists(f):
@@ -738,7 +785,7 @@ class App:
         nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE
         nid.uCallbackMessage = WM_TRAY
         nid.hIcon = self.make_icon(True)
-        nid.szTip = "Universal Keyboard - включена"
+        nid.szTip = "Universal Keyboard - " + self.mode_name()
         shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
 
     # ------------------------------------------------------------ run
@@ -777,7 +824,7 @@ class App:
         self.pw.start()
         self.create_tray()
         self.update_tray("Работи. Пиши на латиница - българските думи стават на кирилица.")
-        log("started; Ctrl+Space = обърни дума, Ctrl+Alt+K = пауза")
+        log("started; Ctrl+Space = обърни дума, Ctrl+Alt+K = пауза, Ctrl+Alt+M = режим")
 
         msg = wintypes.MSG()
         try:

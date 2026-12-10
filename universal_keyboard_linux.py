@@ -11,6 +11,7 @@
 Горещи клавиши:
   Ctrl+Space  - обърни последната дума (кирилица <-> латиница) и я запомни
   Ctrl+Alt+K  - пауза / пусни
+  Ctrl+Alt+M  - смяна на режима: Умен <-> Фонетичен (един клавиш = една буква: v=ж, j=й, y=ъ)
 
 Стартиране:  ./start.sh                                   (икона в панела)
              python3 universal_keyboard_linux.py --debug  (лог на решенията в конзолата)
@@ -23,6 +24,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import fcntl
+import json
 import os
 import queue
 import re
@@ -45,6 +47,23 @@ ENTER_DELAY = 0.2  # seconds between the converted word and Enter
 APPDIR = os.path.dirname(default_user_file())
 os.makedirs(APPDIR, exist_ok=True)
 LOGFILE = os.path.join(APPDIR, "log.txt")
+SETTINGS = os.path.join(APPDIR, "settings.json")
+
+
+def load_settings() -> dict:
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_settings(d: dict) -> None:
+    try:
+        with open(SETTINGS, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except Exception:
+        log(traceback.format_exc())
 
 
 def log(*a) -> None:
@@ -202,7 +221,7 @@ XK = {
     "BackSpace": 0xFF08, "Tab": 0xFF09, "Return": 0xFF0D, "Escape": 0xFF1B, "Delete": 0xFFFF,
     "Home": 0xFF50, "Left": 0xFF51, "Up": 0xFF52, "Right": 0xFF53, "Down": 0xFF54,
     "Prior": 0xFF55, "Next": 0xFF56, "End": 0xFF57, "Insert": 0xFF63, "KP_Enter": 0xFF8D,
-    "ISO_Left_Tab": 0xFE20, "space": 0x20, "k": 0x6B, "a": 0x61, "Shift_L": 0xFFE1,
+    "ISO_Left_Tab": 0xFE20, "space": 0x20, "k": 0x6B, "m": 0x6D, "a": 0x61, "Shift_L": 0xFFE1,
 }
 MOD_SYMS = {
     0xFFE1: "shift", 0xFFE2: "shift", 0xFFE3: "ctrl", 0xFFE4: "ctrl", 0xFFE9: "alt", 0xFFEA: "alt",
@@ -510,6 +529,7 @@ class X:
 class App:
     def __init__(self) -> None:
         self.engine = Engine(default_user_file(), default_my_words_file())
+        self.engine.phonetic = bool(load_settings().get("phonetic"))
         self.enabled = True
         self.chunk: list[str] = []
         self.ctx = Context()
@@ -627,6 +647,9 @@ class App:
         x11.XFlush(x.dpy)
         if kc == x.kc["k"] and state & ControlMask and state & Mod1Mask:
             self.set_enabled(not self.enabled)
+            return
+        if kc == x.kc["m"] and state & ControlMask and state & Mod1Mask:
+            self.set_phonetic(not self.engine.phonetic)
             return
         self.check_window()
         self.flush_enter()
@@ -774,6 +797,17 @@ class App:
         self.on_state(on, "Включена" if on else "На пауза (Ctrl+Alt+K за пускане)")
         log("enabled" if on else "paused")
 
+    def set_phonetic(self, on: bool) -> None:
+        self.engine.phonetic = on
+        self.reset(keep_ctx=False)
+        d = load_settings()
+        d["phonetic"] = on
+        save_settings(d)
+        self.on_state(self.enabled, ("Фонетичен: един клавиш = една буква (v=ж, j=й, y=ъ)" if on
+                                     else "Умен: програмата сама избира буквите")
+                      + "  -  Ctrl+Alt+M за смяна")
+        log("phonetic" if on else "smart")
+
     # ------------------------------------------------------------ keyboard thread
     def run_x(self, ready: threading.Event) -> None:
         try:
@@ -786,6 +820,8 @@ class App:
         self.error = None
         if not x.grab(x.kc["k"], ControlMask | Mod1Mask, True):
             log("Ctrl+Alt+K is used by another program")
+        if not x.grab(x.kc["m"], ControlMask | Mod1Mask, True):
+            log("Ctrl+Alt+M is used by another program")
         self.set_grabs(True)
         ready.set()
         fd = x11.XConnectionNumber(x.dpy)
@@ -892,7 +928,8 @@ def main() -> None:
 
     def show(enabled: bool, msg: str | None = None) -> None:
         icon.set_from_icon_name("input-keyboard" if enabled else "media-playback-pause")
-        icon.set_tooltip_text("Universal Keyboard - " + ("включена" if enabled else "на пауза"))
+        mode = "Фонетичен режим" if app.engine.phonetic else "Умен режим"
+        icon.set_tooltip_text("Universal Keyboard - " + (mode if enabled else "на пауза"))
         if msg:
             notify(msg)
 
@@ -901,6 +938,10 @@ def main() -> None:
 
     def toggle(*_a) -> None:
         app.cmds.put(lambda: app.set_enabled(not app.enabled))
+
+    def set_mode(item, phon: bool) -> None:
+        if item.get_active() and app.engine.phonetic != phon:
+            app.cmds.put(lambda: app.set_phonetic(phon))
 
     def learned(*_a) -> None:
         f = default_user_file()
@@ -920,8 +961,17 @@ def main() -> None:
 
     def menu(_icon, button, time_) -> None:
         m = Gtk.Menu()
-        for label, cb in (("Пауза  (Ctrl+Alt+K)" if app.enabled else "Пусни  (Ctrl+Alt+K)", toggle),
-                          ("Моите думи...", my_words), ("Научени думи...", learned), (None, None), ("Изход", quit_)):
+        pause = Gtk.MenuItem(label="Пауза  (Ctrl+Alt+K)" if app.enabled else "Пусни  (Ctrl+Alt+K)")
+        pause.connect("activate", toggle)
+        m.append(pause)
+        smart = Gtk.RadioMenuItem(label="Умен режим  (Ctrl+Alt+M)")
+        phon = Gtk.RadioMenuItem(label="Фонетичен режим: v=ж, j=й, y=ъ", group=smart)
+        (phon if app.engine.phonetic else smart).set_active(True)
+        smart.connect("toggled", set_mode, False)
+        phon.connect("toggled", set_mode, True)
+        for item in (smart, phon, Gtk.SeparatorMenuItem()):
+            m.append(item)
+        for label, cb in (("Моите думи...", my_words), ("Научени думи...", learned), (None, None), ("Изход", quit_)):
             item = Gtk.SeparatorMenuItem() if label is None else Gtk.MenuItem(label=label)
             if cb:
                 item.connect("activate", cb)
@@ -934,7 +984,7 @@ def main() -> None:
     icon.connect("activate", toggle)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 2, quit_)   # Ctrl+C
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, quit_)  # kill
-    log("started (Linux); Ctrl+Space = обърни дума, Ctrl+Alt+K = пауза")
+    log("started (Linux); Ctrl+Space = обърни дума, Ctrl+Alt+K = пауза, Ctrl+Alt+M = режим")
     notify("Работи. Пиши на латиница - българските думи стават на кирилица.")
     try:
         Gtk.main()
