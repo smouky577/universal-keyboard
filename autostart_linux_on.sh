@@ -1,14 +1,8 @@
 #!/bin/sh
-# Добавя (или маха с --remove) Universal Keyboard в автоматичното стартиране на Linux.
-#   sh autostart_linux.sh
-#   sh autostart_linux.sh --remove
+# Universal Keyboard тръгва сама при влизане в Linux:  sh autostart_linux_on.sh
+# (махане: sh autostart_linux_off.sh)
 dir="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 file="$dir/universal-keyboard.desktop"
-if [ "$1" = "--remove" ]; then
-    rm -f "$file"
-    echo "Махнато от автоматичното стартиране."
-    exit 0
-fi
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$dir"
 cat > "$file" <<EOF

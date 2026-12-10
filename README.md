@@ -76,10 +76,7 @@ hello my friend, how are you            ->  hello my friend, how are you
 
 ## Автоматично стартиране с Windows
 
-```powershell
-powershell -ExecutionPolicy Bypass -File autostart_windows.ps1
-```
-(махане: същото с `-Remove`)
+Двоен клик на `autostart_win_on.bat` (включва) или `autostart_win_off.bat` (изключва).
 
 ## Linux
 
@@ -99,7 +96,7 @@ sh start_linux.sh
 - в **полета за парола**, когато програмата съобщава, че полето е за парола (GTK програмите го правят).
   Ако не си сигурен, натисни `Ctrl+Alt+K` (пауза), преди да пишеш паролата.
 
-Автоматично стартиране: `sh autostart_linux.sh` (махане: `sh autostart_linux.sh --remove`).
+Автоматично стартиране: `sh autostart_linux_on.sh` (махане: `sh autostart_linux_off.sh`).
 Тест: `python3 test_linux.py`. Той отваря прозорец и сам пише в него, затова не пипай клавиатурата около 30 секунди.
 
 ## Как разпознава езика
