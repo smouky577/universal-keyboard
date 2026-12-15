@@ -33,6 +33,8 @@ ukw.is_terminal = lambda hwnd: False
 ukw.key_down = lambda vk: False
 ukw.App.fg_layout = staticmethod(lambda: (1, 0x0409))
 ukw.App.in_password = lambda self: False
+ukw.App.in_rename = lambda self: RENAMING
+RENAMING = False
 ukw.App.vk_to_char = staticmethod(lambda vk, scan, hkl: KEYS[vk][1])
 
 
@@ -96,5 +98,15 @@ for typed, want in CASES:
     bad += not ok
     shown = typed.replace(BACK, "⌫")
     print(f"{'OK ' if ok else 'ГРЕШКА'} {shown!r:32} -> {got!r}" + ("" if ok else f"   трябва {want!r}"))
+# renaming a file or folder (F2): the name stays as typed
+RENAMING = True
+screen.clear()
+type_keys(ukw.App(), "snimki ot moreto\n")
+got = "".join(screen)
+RENAMING = False
+ok = got == "snimki ot moreto\n"
+bad += not ok
+print(f"{'OK ' if ok else 'ГРЕШКА'} {'преименуване: snimki ot moreto'!r:32} -> {got!r}")
+CASES.append(None)
 print(f"\n{len(CASES) - bad}/{len(CASES)} верни")
 sys.exit(1 if bad else 0)

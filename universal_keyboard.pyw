@@ -4,7 +4,8 @@
 След Enter новият ред започва начисто.
 
 Не работи в Command Prompt, PowerShell и Windows Terminal,
-и не пипа нищо, докато пишеш в поле за парола.
+и не пипа нищо, докато пишеш в поле за парола
+или преименуваш файл или папка (F2).
 
 Горещи клавиши:
   Ctrl+Space  - обърни последната дума (кирилица <-> латиница) и я запомни
@@ -176,6 +177,8 @@ user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetWindowLongW.restype = ctypes.c_long
 user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 user32.GetAncestor.restype = wintypes.HWND
+user32.GetParent.argtypes = [wintypes.HWND]
+user32.GetParent.restype = wintypes.HWND
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -322,6 +325,25 @@ def is_win32_password(hwnd_fg) -> bool:
     if not h:
         return False
     return "edit" in class_name(h).lower() and bool(user32.GetWindowLongW(h, -16) & ES_PASSWORD)
+
+
+RENAME_PARENTS = {"shelldll_defview", "systreeview32", "syslistview32"}
+
+
+def is_file_rename(hwnd_fg) -> bool:
+    """Renaming a file or folder (F2) in Explorer, on the desktop, in the folder tree or in
+    an Open / Save dialog: a small Edit box inside the file list."""
+    h = focused_hwnd(hwnd_fg)
+    if not h or class_name(h).lower() != "edit":
+        return False
+    p = user32.GetParent(h)
+    for _ in range(6):
+        if not p:
+            return False
+        if class_name(p).lower() in RENAME_PARENTS:
+            return True
+        p = user32.GetParent(p)
+    return False
 
 
 class PasswordWatcher(threading.Thread):
@@ -483,6 +505,12 @@ class App:
         except Exception:
             return False
 
+    def in_rename(self) -> bool:
+        try:
+            return is_file_rename(self.hwnd_fg)
+        except Exception:
+            return False
+
     @staticmethod
     def fg_layout():
         hwnd = user32.GetForegroundWindow()
@@ -556,6 +584,9 @@ class App:
             self.reset()
             return False
         if self.in_password():  # password box: never remember or convert anything
+            self.reset()
+            return False
+        if self.in_rename():  # renaming a file or folder: leave the name as typed
             self.reset()
             return False
         if vk in DELIMS:
